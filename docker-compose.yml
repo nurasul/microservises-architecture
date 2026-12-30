@@ -1,0 +1,185 @@
+
+services:
+  test_me_catalog-service:
+    build: ./test_me_catalog
+    ports:
+      - "8001:8001"
+    environment:
+      DATABASE_URL: postgresql+psycopg2://test_me_catalog:test_me_catalog@catalog-postgres:5432/test_me_catalog
+    depends_on:
+      catalog-postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  catalog-postgres:
+    image: postgres:13
+    environment:
+      POSTGRES_USER: test_me_catalog
+      POSTGRES_PASSWORD: test_me_catalog
+      POSTGRES_DB: test_me_catalog
+    ports:
+      - "5433:5432"
+    volumes:
+      - catalog_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U test_me_catalog -d test_me_catalog"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  test_me_order-service:
+    build: ./test_me_order
+    ports:
+      - "8002:8002"
+    environment:
+      DATABASE_URL: postgresql+psycopg2://test_me_order:test_me_order@order-postgres:5432/test_me_order
+      TEST_CATALOG_SERVICE_URL: http://test_me_catalog-service:8001
+      RABBITMQ_URL: amqp://admin:admin123@rabbitmq_service:5672
+      PAYMENT_SUCCESS_ROUTING_KEY: payment.success
+      PAYMENT_EXCHANGE_NAME: payment.events
+      PAYMENT_QUEUE_NAME: payment.results
+    depends_on:
+      order-postgres:
+        condition: service_healthy
+      test_me_catalog-service:
+        condition: service_started
+    restart: unless-stopped
+
+  order-postgres:
+    image: postgres:13
+    environment:
+      POSTGRES_USER: test_me_order
+      POSTGRES_PASSWORD: test_me_order
+      POSTGRES_DB: test_me_order
+    ports:
+      - "5434:5432"
+    volumes:
+      - order_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U test_me_order -d test_me_order"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  test_me_payment-service:
+    build: ./test_me_payment
+    ports:
+      - "8003:8003"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://test_me_payment:test_me_payment@payment-postgres:5432/test_me_payment
+      RABBITMQ_URL: amqp://admin:admin123@rabbitmq_service:5672
+      PAYMENT_SUCCESS_ROUTING_KEY: payment.success
+      PAYMENT_EXCHANGE_NAME: payment.events
+    depends_on:
+      payment-postgres:
+        condition: service_healthy
+      rabbitmq_service:
+        condition: service_healthy
+      test_me_catalog-service:
+        condition: service_started
+    restart: unless-stopped
+
+  payment-postgres:
+    image: postgres:13
+    environment:
+      POSTGRES_USER: test_me_payment
+      POSTGRES_PASSWORD: test_me_payment
+      POSTGRES_DB: test_me_payment
+    ports:
+      - "5435:5432"
+    volumes:
+      - payment_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U test_me_payment -d test_me_payment"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+
+  rabbitmq_service:
+    image: rabbitmq:4-management
+    container_name: rabbitmq_service
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      - RABBITMQ_DEFAULT_USER=admin
+      - RABBITMQ_DEFAULT_PASS=admin123
+    volumes:
+    - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+
+  auth-service:
+    build: ./auth_service
+    ports:
+      - "8004:8004"
+    environment:
+      DATABASE_URL: "postgresql+asyncpg://auth:auth@auth-postgres:5432/auth"
+      JWT_SECRET_KEY: "SQIHII7&bhsxbsxiwjj50oskjsjsjsksopsosisj88uush7i"
+      JWT_ALGORITM: "HS256"
+    depends_on:
+      auth-postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  auth-postgres:
+    image: postgres:13
+    environment:
+      POSTGRES_USER: auth
+      POSTGRES_PASSWORD: auth
+      POSTGRES_DB: auth
+    ports:
+      - "5436:5432"
+    volumes:
+      - auth_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U auth -d auth"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+
+  api-gateway:
+    build: ./api-gateway
+    environment:
+      JWT_SECRET_KEY : "SQIHII7&bhsxbsxiwjj50oskjsjsjsksopsosisj88uush7i"
+      JWT_ALGORITM  : "HS256"
+      TEST_CATALOG_SERVICE_URL : "http://test_me_catalog-service:8001"
+      TEST_ORDER_SERVICE_URL : "http://test_me_order-service:8002"
+      AUTH_SERVICE_URL : "http://auth-service:8004"
+    ports:
+       - "8005:8005"
+    depends_on:
+      auth-service :
+          condition: service_started
+      test_me_order-service:
+          condition: service_started
+      test_me_catalog-service:
+          condition: service_started
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      api-gateway:
+        condition: service_started
+
+volumes:
+  catalog_data:
+  order_data:
+  payment_data:
+  rabbitmq_data:
+  auth_data:

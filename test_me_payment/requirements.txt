@@ -1,0 +1,7 @@
+fastapi
+asyncpg
+aio-pika
+uvicorn[standart]
+sqlalchemy[asyncio]
+pydantic
+pydantic-settings

@@ -1,0 +1,8 @@
+fastapi
+email-validator
+sqlalchemy[asyncio]
+asyncpg
+pwdlib[argon2]
+PyJWT[crypto]
+uvicorn
+pydantic-settings

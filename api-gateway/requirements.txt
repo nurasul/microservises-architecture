@@ -1,0 +1,8 @@
+httpx
+fastapi
+sqlalchemy
+uvicorn[standard]
+psycopg2-binary
+pydantic-settings
+PyJWT[crypto]
+email-validator
